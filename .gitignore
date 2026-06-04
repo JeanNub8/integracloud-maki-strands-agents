@@ -1,0 +1,8 @@
+node_modules/
+.sst/
+dist/
+.venv/
+__pycache__/
+*.pyc
+# Datos reales de estudiantes (PII de menores) — NO subir
+data/ejemplos-reales/

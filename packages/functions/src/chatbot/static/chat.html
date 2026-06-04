@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chatbot API — Playground</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f1117;
+      color: #e1e4e8;
+      min-height: 100vh;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    h1 { font-size: 1.25rem; color: #58a6ff; margin-bottom: 0.5rem; }
+    .sub { font-size: 0.8rem; color: #8b949e; margin-bottom: 1rem; }
+    .panel {
+      width: 100%;
+      max-width: 560px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 1rem;
+      margin-bottom: 1rem;
+    }
+    .panel h2 { font-size: 0.9rem; color: #8b949e; margin-bottom: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .messages {
+      min-height: 200px;
+      max-height: 320px;
+      overflow-y: auto;
+      padding: 0.5rem 0;
+      font-size: 0.9rem;
+    }
+    .msg { margin-bottom: 0.5rem; padding: 0.6rem 0.75rem; border-radius: 8px; }
+    .msg.user { background: #1f3451; margin-left: 1rem; border: 1px solid #1f6feb; }
+    .msg.assistant { background: #0d2b14; margin-right: 1rem; border: 1px solid #238636; color: #3fb950; }
+    .msg .role { font-size: 0.7rem; color: #8b949e; margin-bottom: 0.25rem; text-transform: uppercase; }
+    .msg.error { background: #3b1a1a; color: #f85149; border: 1px solid #da3633; }
+    .row { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .row label { min-width: 80px; font-size: 0.85rem; color: #8b949e; }
+    input[type="text"], textarea {
+      flex: 1;
+      min-width: 120px;
+      padding: 0.5rem 0.75rem;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #e1e4e8;
+      font-size: 0.9rem;
+    }
+    input:focus, textarea:focus { outline: none; border-color: #58a6ff; }
+    textarea { min-height: 44px; resize: vertical; font-family: inherit; }
+    button {
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    .btn-primary { background: #238636; color: #fff; }
+    .btn-primary:hover { background: #2ea043; }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-secondary { background: #21262d; color: #e1e4e8; border: 1px solid #30363d; }
+    .btn-secondary:hover { background: #30363d; }
+    .links { font-size: 0.8rem; color: #8b949e; margin-top: 1rem; }
+    .links a { color: #58a6ff; text-decoration: none; }
+    .links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <h1>Chatbot API — Playground</h1>
+  <p class="sub">Prueba la API REST: POST /v1/chat y GET /v1/sessions/{session_id}</p>
+
+  <div class="panel">
+    <h2>Sesión</h2>
+    <div class="row">
+      <label>session_id</label>
+      <input type="text" id="sessionId" placeholder="ej: usuario-123 o deja vacío para auto" />
+      <button class="btn-secondary" onclick="generateSessionId()">Nueva sesión</button>
+      <button class="btn-secondary" onclick="loadHistory()">Cargar historial</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Conversación</h2>
+    <div class="messages" id="messages">
+      <div class="msg" style="background:transparent;color:#8b949e;">Escribe un mensaje y pulsa Enviar. El mismo session_id mantiene el contexto.</div>
+    </div>
+    <div class="row" style="margin-top:0.75rem;margin-bottom:0;">
+      <label>Mensaje</label>
+      <textarea id="messageInput" placeholder="Escribe aquí..." rows="2"></textarea>
+      <button class="btn-primary" id="btnSend" onclick="sendMessage()">Enviar</button>
+    </div>
+  </div>
+
+  <div class="links">
+    <a href="/static/">Voz (Nova Sonic)</a> ·
+    <a href="/static/twilio-sandbox.html">Sandbox Twilio</a>
+  </div>
+
+  <script>
+    const messagesEl = document.getElementById('messages');
+    const sessionIdEl = document.getElementById('sessionId');
+    const messageInputEl = document.getElementById('messageInput');
+    const btnSend = document.getElementById('btnSend');
+
+    function baseUrl() {
+      const u = new URL(window.location.href);
+      return `${u.protocol}//${u.host}`;
+    }
+
+    function getSessionId() {
+      let sid = (sessionIdEl.value || '').trim();
+      if (!sid) {
+        sid = 'web-' + Math.random().toString(36).slice(2, 11);
+        sessionIdEl.value = sid;
+      }
+      return sid;
+    }
+
+    function generateSessionId() {
+      sessionIdEl.value = 'web-' + Math.random().toString(36).slice(2, 11);
+      messagesEl.innerHTML = '<div class="msg" style="background:transparent;color:#8b949e;">Sesión nueva. Escribe un mensaje.</div>';
+    }
+
+    function addBubble(role, content, isError) {
+      const wrap = document.createElement('div');
+      wrap.className = 'msg ' + (isError ? 'error' : role);
+      const roleEl = document.createElement('div');
+      roleEl.className = 'role';
+      roleEl.textContent = isError ? 'Error' : (role === 'user' ? 'Tú' : 'Asistente');
+      const text = document.createElement('div');
+      text.textContent = content;
+      wrap.appendChild(roleEl);
+      wrap.appendChild(text);
+      messagesEl.appendChild(wrap);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function clearPlaceholder() {
+      const first = messagesEl.querySelector('.msg[style*="background:transparent"]');
+      if (first) first.remove();
+    }
+
+    async function sendMessage() {
+      const text = (messageInputEl.value || '').trim();
+      if (!text) return;
+      const sid = getSessionId();
+      clearPlaceholder();
+      addBubble('user', text);
+      messageInputEl.value = '';
+      btnSend.disabled = true;
+
+      try {
+        const res = await fetch(baseUrl() + '/v1/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: sid, message: text }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          addBubble(null, (data.detail || data.message || res.statusText) || 'Error ' + res.status, true);
+          return;
+        }
+        addBubble('assistant', data.message || '');
+      } catch (err) {
+        addBubble(null, 'Error de red: ' + err.message, true);
+      } finally {
+        btnSend.disabled = false;
+      }
+    }
+
+    async function loadHistory() {
+      const sid = getSessionId();
+      try {
+        const res = await fetch(baseUrl() + '/v1/sessions/' + encodeURIComponent(sid));
+        const data = await res.json();
+        if (!res.ok) {
+          clearPlaceholder();
+          addBubble(null, (data.detail || data.message) || 'Sesión sin historial o error', true);
+          return;
+        }
+        messagesEl.innerHTML = '';
+        (data.messages || []).forEach(m => addBubble(m.role, m.content));
+        if (data.messages && data.messages.length === 0) {
+          addBubble('assistant', '(Sin mensajes en esta sesión)', false);
+        }
+      } catch (err) {
+        clearPlaceholder();
+        addBubble(null, 'Error: ' + err.message, true);
+      }
+    }
+
+    messageInputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    generateSessionId();
+  </script>
+</body>
+</html>

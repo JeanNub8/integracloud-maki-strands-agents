@@ -1,0 +1,8 @@
+fastapi==0.115.6
+pydantic>=2.11.0,<3.0.0
+strands-agents==1.28.0
+strands-agents-tools
+boto3
+requests
+mangum==0.19.0
+uvicorn[standard]==0.32.0
