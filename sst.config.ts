@@ -18,12 +18,12 @@ export default $config({
     const database = await import("./infra/database");
     await import("./infra/secrets");
     const { kbBucket } = await import("./infra/knowledge");
-    const { agent } = await import("./infra/agents-service");
+    const { agentUrl } = await import("./infra/agents-service");
 
     return {
       TableName: database.chatSessionsTable.name,
       KbBucket: kbBucket.name,
-      ServiceUrl: agent.url,
+      ServiceUrl: agentUrl.functionUrl,
     };
   },
 });

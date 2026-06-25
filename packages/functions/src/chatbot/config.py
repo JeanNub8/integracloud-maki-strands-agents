@@ -100,6 +100,29 @@ class KnowledgeBaseConfig:
 
 
 @dataclass(frozen=True)
+class NotificationsConfig:
+    """Escalamiento a soporte por correo (AWS SES).
+
+    Cuando el agente no puede resolver una consulta, envía un correo a `support_email`
+    (que genera un ticket en el sistema de soporte). El remitente `ses_sender` y el
+    destino deben ser identidades verificadas en SES, o la cuenta debe estar fuera del
+    sandbox de SES, para que el envío funcione.
+    """
+
+    support_email: str
+    ses_sender: str
+    region: str
+
+    @classmethod
+    def default(cls) -> "NotificationsConfig":
+        return cls(
+            support_email=os.getenv("SUPPORT_EMAIL", "soporte@progrentis.com").strip(),
+            ses_sender=os.getenv("SES_SENDER", "").strip(),
+            region=os.getenv("SES_REGION", os.getenv("AWS_REGION", "us-east-1")),
+        )
+
+
+@dataclass(frozen=True)
 class Settings:
     """Configuración de la aplicación."""
 
@@ -108,6 +131,7 @@ class Settings:
     conversation: ConversationConfig
     progrentis: ProgrentisConfig
     knowledge_base: KnowledgeBaseConfig
+    notifications: NotificationsConfig
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -117,6 +141,7 @@ class Settings:
             conversation=ConversationConfig.default(),
             progrentis=ProgrentisConfig.default(),
             knowledge_base=KnowledgeBaseConfig.default(),
+            notifications=NotificationsConfig.default(),
         )
 
 

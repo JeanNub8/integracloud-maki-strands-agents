@@ -14,14 +14,6 @@ declare module "sst" {
       "type": "sst.sst.Secret"
       "value": string
     }
-    "MakiAgentService": {
-      "service": string
-      "type": "sst.aws.Service"
-      "url": string
-    }
-    "MakiVpc": {
-      "type": "sst.aws.Vpc"
-    }
     "ProgrentisKbCorpus": {
       "name": string
       "type": "sst.aws.Bucket"

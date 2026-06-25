@@ -4,5 +4,7 @@ dist/
 .venv/
 __pycache__/
 *.pyc
+# Artefacto de build de la Lambda (se reconstruye con scripts/build-lambda.ps1)
+build/lambda/
 # Datos reales de estudiantes (PII de menores) — NO subir
 data/ejemplos-reales/

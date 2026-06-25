@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Maki — Go Live (Integra Cloud)</title>
+<style>
+  :root{
+    --bg:#0f1419; --panel:#1a212b; --panel2:#222c38; --line:#2c3744;
+    --txt:#e7edf3; --muted:#90a0b0; --accent:#4f9cf9; --accent2:#1f6fd6;
+    --user:#234a73; --ok:#3fb950; --warn:#e3b341;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--txt);
+    font:15px/1.55 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    display:flex; flex-direction:column;
+  }
+  header{
+    padding:14px 20px; background:var(--panel); border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+  }
+  header .brand{font-weight:700; font-size:17px; letter-spacing:.2px}
+  header .brand small{color:var(--muted); font-weight:400}
+  header .spacer{flex:1}
+  .badge{font-size:12px; color:var(--muted); background:var(--panel2);
+    border:1px solid var(--line); padding:3px 9px; border-radius:20px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);display:inline-block;margin-right:6px;vertical-align:middle}
+  .dot.ok{background:var(--ok)}
+  .cfg{display:flex; gap:10px; align-items:center; padding:10px 20px;
+    background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap}
+  .cfg label{font-size:12px;color:var(--muted)}
+  .cfg input{background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+    border-radius:8px;padding:7px 10px;font-size:13px;min-width:340px}
+  .cfg input.session{min-width:230px}
+  button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);
+    color:var(--txt);border-radius:8px;padding:7px 12px;font-size:13px}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent2);border-color:var(--accent2);font-weight:600}
+  button.primary:hover{background:var(--accent)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  #chat{flex:1; overflow-y:auto; padding:22px 0}
+  .wrap{max-width:860px;margin:0 auto;padding:0 20px}
+  .msg{display:flex;gap:12px;margin:16px 0}
+  .msg .av{width:30px;height:30px;border-radius:8px;flex:none;display:grid;place-items:center;
+    font-size:12px;font-weight:700}
+  .msg.user .av{background:var(--user)}
+  .msg.bot .av{background:#2c3e2c;color:#9fe0a0}
+  .msg .body{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:4px 16px;overflow-x:auto;min-width:0;flex:1}
+  .msg.user .body{background:var(--panel2)}
+  .msg .body p:first-child{margin-top:10px}
+  .msg .body table{border-collapse:collapse;margin:10px 0;font-size:13px;width:100%}
+  .msg .body th,.msg .body td{border:1px solid var(--line);padding:6px 10px;text-align:left}
+  .msg .body th{background:var(--panel2)}
+  .msg .body code{background:#0c0f14;padding:1px 5px;border-radius:5px;font-size:13px}
+  .msg .body pre{background:#0c0f14;padding:12px;border-radius:8px;overflow-x:auto}
+  .msg .body h1,.msg .body h2,.msg .body h3{line-height:1.3}
+  .msg .meta{font-size:11px;color:var(--muted);margin:4px 0 0 42px}
+  .typing .body{color:var(--muted)}
+  .composer{border-top:1px solid var(--line);background:var(--panel);padding:14px 0}
+  .composer .row{display:flex;gap:10px;align-items:flex-end}
+  textarea{flex:1;resize:none;background:var(--panel2);border:1px solid var(--line);
+    color:var(--txt);border-radius:10px;padding:11px 13px;font:inherit;max-height:160px}
+  .presets{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+  .presets button{font-size:12px;color:var(--muted)}
+  .err{color:#ff7b72}
+  .hint{color:var(--muted);font-size:12px;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Maki <small>· Agente educativo Integra Cloud (BRIDGE)</small></div>
+  <div class="spacer"></div>
+  <span class="badge"><span id="statusDot" class="dot"></span><span id="statusText">conectando…</span></span>
+  <span class="badge" id="modelBadge">Claude Haiku 4.5 · Bedrock</span>
+</header>
+
+<div class="cfg">
+  <label>Endpoint</label>
+  <input id="endpoint" value="https://di2mtqjwfxkeyl7qy44zdlvxsy0ayxsi.lambda-url.us-east-1.on.aws" />
+  <label>session_id</label>
+  <input id="session" class="session" />
+  <button id="newSession" title="Nueva sesión">Nueva sesión</button>
+</div>
+
+<div id="chat">
+  <div class="wrap" id="thread">
+    <div class="msg bot">
+      <div class="av">M</div>
+      <div class="body">
+        <p><strong>Hola, soy Maki.</strong> Puedo analizar el desempeño real de un estudiante en Progrentis
+        y responder dudas sobre la metodología. Usa los botones de abajo para probar, o escribe tu pregunta.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="composer">
+  <div class="wrap">
+    <div class="presets">
+      <button data-preset="elsy">Desempeño de Elsy (datos reales)</button>
+      <button data-preset="kb">¿Qué es Progrentis? (KB)</button>
+      <button data-preset="destrezas">Destrezas débiles de Elsy + plan</button>
+    </div>
+    <div class="row">
+      <textarea id="input" rows="2" placeholder="Escribe un mensaje…  (Enter para enviar, Shift+Enter salto de línea)"></textarea>
+      <button id="send" class="primary">Enviar</button>
+    </div>
+    <div class="hint">El primer mensaje puede tardar ~7 s (cold start). Una respuesta con datos del alumno suele tomar 15–25 s.</div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+<script>
+const ELSY = "id_alumno 4250659, usuario sop26.3889, id_division 20899, id_grupo 265473, id_institucion 604, id_user 1400333, producto Mentor 1, tipo_cuenta p60INDV, codigo Elsy, familia_producto mentor";
+const PRESETS = {
+  elsy: "Analiza el desempeño de la estudiante Elsy y dame un diagnóstico pedagógico con su promedio general. Datos: " + ELSY,
+  kb: "Explícame, según la metodología Progrentis, qué es y cómo funciona. ¿Qué consolas/niveles existen, qué destrezas desarrolla y en qué se diferencian las cuentas P60 y P100?",
+  destrezas: "Para la estudiante Elsy (" + ELSY + "), dime sus 4 destrezas más débiles con su nota y propón un plan concreto de refuerzo dentro y fuera de Progrentis."
+};
+
+const $ = (s)=>document.querySelector(s);
+const thread = $("#thread"), chat = $("#chat"), input = $("#input"), sendBtn = $("#send");
+
+function newSessionId(){
+  const r = Math.floor(Math.random()*1e6).toString(36);
+  return "golive-" + Date.now().toString(36) + "-" + r;
+}
+$("#session").value = newSessionId();
+$("#newSession").onclick = ()=>{ $("#session").value = newSessionId(); addBot("_Nueva sesión iniciada._"); };
+
+function render(md){
+  try{
+    const html = window.marked ? marked.parse(md) : md.replace(/\n/g,"<br>");
+    return window.DOMPurify ? DOMPurify.sanitize(html) : html;
+  }catch(e){ return md.replace(/</g,"&lt;").replace(/\n/g,"<br>"); }
+}
+function bubble(role, html, meta){
+  const m = document.createElement("div");
+  m.className = "msg " + (role==="user"?"user":"bot");
+  m.innerHTML = `<div class="av">${role==="user"?"Tú":"M"}</div><div class="body">${html}</div>`;
+  thread.appendChild(m);
+  if(meta){ const d=document.createElement("div"); d.className="meta"; d.textContent=meta; thread.appendChild(d); }
+  chat.scrollTop = chat.scrollHeight;
+  return m;
+}
+function addUser(t){ bubble("user", render(t)); }
+function addBot(t, meta){ return bubble("bot", render(t), meta); }
+
+async function ping(){
+  try{
+    const r = await fetch(($("#endpoint").value).replace(/\/$/,"") + "/health", {method:"GET"});
+    const ok = r.ok;
+    $("#statusDot").className = "dot " + (ok?"ok":"");
+    $("#statusText").textContent = ok ? "en línea" : "sin respuesta";
+  }catch(e){ $("#statusText").textContent = "sin conexión"; }
+}
+
+async function send(text){
+  text = (text ?? input.value).trim();
+  if(!text) return;
+  input.value=""; input.style.height="auto";
+  addUser(text);
+  sendBtn.disabled = true;
+  const typing = bubble("bot", "Pensando…");
+  typing.classList.add("typing");
+  const t0 = performance.now();
+  try{
+    const base = ($("#endpoint").value).replace(/\/$/,"");
+    const res = await fetch(base + "/v1/chat", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ session_id: $("#session").value, message: text })
+    });
+    const secs = ((performance.now()-t0)/1000).toFixed(1);
+    typing.remove();
+    if(!res.ok){
+      const body = await res.text();
+      addBot("**Error " + res.status + "**\n\n```\n" + body.slice(0,800) + "\n```").querySelector(".err");
+    }else{
+      const data = await res.json();
+      addBot(data.message || "_(respuesta vacía)_", "Maki · " + secs + " s");
+    }
+  }catch(e){
+    typing.remove();
+    addBot("<span class='err'>Fallo de red:</span> " + (e.message||e));
+  }finally{
+    sendBtn.disabled = false; input.focus();
+  }
+}
+
+sendBtn.onclick = ()=>send();
+input.addEventListener("keydown",(e)=>{
+  if(e.key==="Enter" && !e.shiftKey){ e.preventDefault(); send(); }
+});
+input.addEventListener("input",()=>{ input.style.height="auto"; input.style.height=Math.min(input.scrollHeight,160)+"px"; });
+document.querySelectorAll(".presets button").forEach(b=>{
+  b.onclick = ()=> send(PRESETS[b.dataset.preset]);
+});
+
+ping(); setInterval(ping, 30000);
+input.focus();
+</script>
+</body>
+</html>

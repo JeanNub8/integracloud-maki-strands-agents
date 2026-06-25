@@ -2,7 +2,7 @@
 
 Asistente conversacional GenAI para que el profesorado analice el desempeño de sus estudiantes en la metodología Progrentis (Integra Cloud) y resuelva dudas sobre la metodología. Soporta chat de texto libre, no un menú fijo de preguntas.
 
-Backend en FastAPI con Strands Agents y Amazon Bedrock (Claude), base de conocimiento con Amazon Bedrock Knowledge Base sobre S3 Vectors, desplegado en AWS Fargate con SST (Ion v4). El proyecto deriva del agente BRIDGE OhMyCard, del que se retiró el canal de voz y el flujo de leads.
+Backend en FastAPI con Strands Agents y Amazon Bedrock (Claude), base de conocimiento con Amazon Bedrock Knowledge Base sobre S3 Vectors, desplegado en AWS Lambda (serverless, cero costo en idle) con SST (Ion v4). El proyecto deriva del agente BRIDGE OhMyCard, del que se retiró el canal de voz y el flujo de leads.
 
 ---
 
@@ -10,14 +10,14 @@ Backend en FastAPI con Strands Agents y Amazon Bedrock (Claude), base de conocim
 
 ```mermaid
 flowchart TB
-    Prof["Profesor (widget embebido en Progrentis Analitica)"] -->|"POST /v1/chat (session_id, message)"| ALB
+    Prof["Profesor (widget embebido en Progrentis Analitica)"] -->|"POST /v1/chat (session_id, message)"| URL
 
     subgraph AWS["AWS"]
-        ALB["Application Load Balancer"] --> API["FastAPI :8000 (Fargate)"]
+        URL["Lambda Function URL (HTTPS pública)"] --> API["FastAPI + Mangum (Lambda python3.12)"]
         API --> AG["Agente Strands (Bedrock Claude)"]
         AG --> DDB[("DynamoDB ChatSessions")]
-        AG -->|tool| GA["get_avance_detalle (fuente maestra)"]
-        AG -->|tool| GB["get_boletin (complemento)"]
+        AG -->|tool| GB["get_boletin (fuente principal)"]
+        AG -->|tool| GA["get_avance_detalle (complemento, requiere cookie)"]
         AG -->|tool| RK["retrieve_kb"]
         RK --> KB[("Bedrock Knowledge Base - S3 Vectors")]
         KB -.->|ingest| S3[("S3: corpus Progrentis")]
@@ -27,7 +27,7 @@ flowchart TB
     GB -->|"POST boletinjson (Digest)"| PROG
 ```
 
-El agente recibe el mensaje del profesor y, según haga falta, llama a sus tools: trae el desempeño real del alumno (`get_avance_detalle` / `get_boletin`) y consulta el conocimiento de Progrentis (`retrieve_kb` sobre S3 Vectors). Con eso, Claude redacta la respuesta. El estado de la conversación se persiste en DynamoDB. No hay API Gateway: el tráfico entra por un ALB al servicio Fargate.
+El agente recibe el mensaje del profesor y, según haga falta, llama a sus tools: trae el desempeño real del alumno (`get_boletin` como fuente principal, `get_avance_detalle` como complemento) y consulta el conocimiento de Progrentis (`retrieve_kb` sobre S3 Vectors). Con eso, Claude redacta la respuesta. El estado de la conversación se persiste en DynamoDB. El backend corre en AWS Lambda y se expone con una Function URL pública: sin API Gateway ni balanceador, y cero costo cuando no se usa.
 
 ## Flujo de una consulta
 
@@ -41,8 +41,8 @@ sequenceDiagram
 
     P->>A: "¿Cómo va Elsy en comprensión y qué reforzar?"
     A->>M: run_turn(session_id, message)
-    M->>PR: get_avance_detalle(IDAlumno, IDDivision, IDGrupo)
-    PR-->>M: JSON perfil completo (notas, destrezas, índices)
+    M->>PR: get_boletin(IDAlumno, Usuario, IDDivision, IDGrupo, ...)
+    PR-->>M: JSON boletín (notas por unidad, destrezas, insignias)
     M->>KB: retrieve_kb("recomendaciones comprensión MENTOR")
     KB-->>M: fragmentos del corpus
     M-->>A: respuesta redactada (Claude)
@@ -65,15 +65,14 @@ Ejemplos reales (institución demo 604) en `data/ejemplos-reales/`.
 ```
 .
 ├── sst.config.ts                  # Entrada SST (app, región, outputs)
+├── scripts/build-lambda.ps1       # Empaqueta build/lambda (deps Linux + código) para la Lambda
+├── build/requirements-lambda.txt  # Dependencias del paquete Lambda (sin boto3, ya en runtime)
 ├── infra/                         # Infra como código (SST)
 │   ├── database.ts                # DynamoDB ChatSessions
-│   ├── cluster.ts                 # VPC + ECS Cluster (Fargate)
 │   ├── secrets.ts                 # sst.Secret: credenciales Progrentis + KB id
 │   ├── knowledge.ts               # Bucket S3 del corpus de la KB
-│   ├── agents-service.ts          # Service Fargate + ALB + permisos Bedrock/DynamoDB + env
-│   └── frontend.ts                # Frontend (widget React)
+│   └── agents-service.ts          # Lambda (aws.lambda.Function) + Function URL + rol Bedrock/DynamoDB + env
 └── packages/
-    ├── frontend/                  # Widget de chat (React) para embeber en Analitica
     └── functions/src/chatbot/     # Backend FastAPI + Strands
         ├── main.py                # App FastAPI (REST + estáticos)
         ├── config.py              # Settings: Bedrock, DynamoDB, Progrentis, KB
@@ -93,7 +92,7 @@ Ejemplos reales (institución demo 604) en `data/ejemplos-reales/`.
 
 | Área | Qué hace | Cómo crecer |
 |------|----------|-------------|
-| infra/ | DynamoDB, VPC/ECS, Service con ALB y health, Secrets y bucket del corpus. Sin API Gateway. | Añadir el recurso de la KB, más tablas u otro Service en nuevos `.ts` y referenciarlos en `sst.config.ts`. |
+| infra/ | DynamoDB, Lambda con Function URL pública y rol IAM (Bedrock/DynamoDB), Secrets y bucket del corpus. Sin API Gateway ni balanceador. | Añadir el recurso de la KB, más tablas u otra Function en nuevos `.ts` y referenciarlos en `sst.config.ts`. |
 | agent/ | Construye el agente (modelo, tools, prompt, memoria). | Ajustar `prompts.py`, cambiar modelo en `config.py`, añadir tools. |
 | api/ | Expone HTTP REST. | Nuevas rutas en `routes.py`; nuevos schemas en `schemas.py`. |
 | service/ | Orquesta agente y almacenamiento (run_turn). | Más casos de uso (resumen de sesión, export) en nuevos módulos. |
@@ -160,7 +159,7 @@ pnpm sst secret set KnowledgeBaseId "XXXXXXXX" --stage dev
 # Requisitos: Node 18+, pnpm, Python 3.12 (para correr el chatbot en local)
 pnpm install
 
-# Backend en local (sin Fargate)
+# Backend en local (sin desplegar)
 cd packages/functions/src/chatbot
 pip install -r requirements.txt
 export AWS_REGION=us-east-1 TABLE_NAME=<tabla> KNOWLEDGE_BASE_ID=<kb>
@@ -171,16 +170,22 @@ uvicorn main:app --reload
 
 ## Despliegue
 
+El paquete de la Lambda (dependencias compiladas para Linux x86_64 + código) se construye con Docker antes del deploy. No se usa el builder de Python de SST porque no empaqueta correctamente en Windows; en su lugar `infra/agents-service.ts` usa un `aws.lambda.Function` nativo que toma el directorio `build/lambda` con `$asset(...)`.
+
 ```bash
+# 1. Construir el paquete (requiere Docker). Genera build/lambda (~100 MB, zip ~30 MB).
+pwsh scripts/build-lambda.ps1
+
+# 2. Desplegar
 pnpm sst deploy --stage dev     # entorno de pruebas
 pnpm sst deploy --stage prod    # producción (recursos retenidos en removal)
 ```
 
-Tras el deploy, SST imprime los outputs `TableName`, `KbBucket`, `ServiceUrl` y `Frontend`. El health check queda en `ServiceUrl/health` y la API de chat en `ServiceUrl/v1/chat`.
+Tras el deploy, SST imprime los outputs `TableName`, `KbBucket` y `ServiceUrl` (la Function URL). El health check queda en `ServiceUrl/health` y la API de chat en `ServiceUrl/v1/chat`. La arquitectura es serverless: cero costo cuando no se usa (no hay Fargate, ALB ni NAT).
 
 ## Versiones y stack
 
-- Infra: SST Ion v4, AWS Fargate (ECS), ALB, DynamoDB, S3, Secrets Manager, Route53/ACM.
-- Backend: Python 3.12, FastAPI, Strands Agents, Amazon Bedrock (Claude Sonnet 4.5 por defecto), boto3, requests.
+- Infra: SST Ion v4, AWS Lambda (python3.12) con Function URL, DynamoDB, S3 (S3 Vectors), Secrets Manager. Serverless, cero idle.
+- Backend: Python 3.12, FastAPI + Mangum, Strands Agents, Amazon Bedrock (Claude Haiku 4.5 por defecto), boto3, requests.
 - RAG: Amazon Bedrock Knowledge Base con índice S3 Vectors.
-- Frontend: React (Vite), widget de chat para embeber en Progrentis Analítica.
+- UI: el backend sirve una página de chat estática (`static/chat.html`) para pruebas; el widget definitivo a embeber en Progrentis Analítica se define en la etapa de integración.

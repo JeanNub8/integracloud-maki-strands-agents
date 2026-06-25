@@ -13,12 +13,6 @@ class Resource:
     class KnowledgeBaseId:
         type: str
         value: str
-    class MakiAgentService:
-        service: str
-        type: str
-        url: str
-    class MakiVpc:
-        type: str
     class ProgrentisKbCorpus:
         name: str
         type: str
